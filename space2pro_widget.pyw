@@ -1,20 +1,20 @@
-"""Kleines Desktop-Widget für Anker Soundcore Space 2 Pro (D1406).
+"""Small desktop widget for the Anker Soundcore Space 2 Pro (D1406).
 
-Zeigt Akkustand und ANC-Modus, Modus per Klick umschaltbar.
-Kommunikation über den soundcore-RFCOMM-Dienst (Kanal 15), Protokoll
-reverse-engineered nach OpenSCQ30 + eigenen Tests:
-  - Frame: 08 EE 00 00 00 | cmd(2) | len u16 LE (ganzer Frame) | body | checksum (Summe mod 256)
-  - 01 01 = Status anfordern, Antwort ist TLV-Liste (tag, len, value...)
-      tag 0x03 = [lädt, level]   (level 6 ≙ 70 % in Windows)
-      tag 0x24 = [modus, ...]    (0 = ANC, 1 = Transparenz, 2 = Normal)
-  - 06 81 = Modus setzen, body [modus, 5F, FF, 00, 00, 01]
-  - 06 01 = Meldung "Modus geändert" (body[0] = modus), z. B. nach Tastendruck
+Shows the battery level and the noise mode; click a button to switch modes.
+Talks to the soundcore RFCOMM service (channel 15). The protocol was
+reverse-engineered with the help of OpenSCQ30 plus own tests (see PROTOCOL.md):
+  - Frame: 08 EE 00 00 00 | cmd(2) | len u16 LE (whole frame) | body | checksum (sum mod 256)
+  - 01 01 = request status, the reply body is a TLV list (tag, len, value...)
+      tag 0x03 = [charging, level]   (level 6 = 70 % in Windows)
+      tag 0x24 = [mode, ...]         (0 = ANC, 1 = transparency, 2 = normal)
+  - 06 81 = set mode, body [mode, 5F, FF, 00, 00, 01]
+  - 06 01 = "mode changed" notification (body[0] = mode), e.g. after a button press
 
-Die Bluetooth-Adresse wird automatisch aus den gekoppelten Geräten von Windows
-gesucht (Name enthält "Space 2 Pro"). Alternativ in space2pro_widget.json
-eintragen: {"address": "XX:XX:XX:XX:XX:XX"}
+The Bluetooth address is looked up automatically among the devices paired with
+Windows (name contains "Space 2 Pro"). Alternatively put it into
+space2pro_widget.json: {"address": "XX:XX:XX:XX:XX:XX"}
 
-Start: pythonw space2pro_widget.pyw   (Rechtsklick auf Widget = Menü)
+Start: pythonw space2pro_widget.pyw   (right-click the widget for the menu)
 
 Copyright (C) 2026 VoidXXV
 This program is free software: you can redistribute it and/or modify it under the terms
@@ -22,29 +22,28 @@ of the GNU General Public License as published by the Free Software Foundation, 
 version 3 of the License, or (at your option) any later version. It is distributed WITHOUT
 ANY WARRANTY. See the LICENSE file or <https://www.gnu.org/licenses/>.
 """
+import ctypes
+import ctypes.wintypes
 import json
 import os
 import queue
 import socket
 import threading
 import time
-import ctypes
-import ctypes.wintypes
 import tkinter as tk
 import winreg
 
 DEVICE_NAME = "Space 2 Pro"
 CHANNEL = 15
 POLL_SECONDS = 60
-ANSWER_TIMEOUT = 5    # Sekunden ohne Antwort auf Statusanfrage -> gelb
-RETRY_SECONDS = 10    # solange keine Antwort kommt, so oft erneut fragen
+ANSWER_TIMEOUT = 5    # seconds without a reply to a status request -> yellow
+RETRY_SECONDS = 10    # while there is no reply, ask again this often
 CONFIG = os.path.join(os.path.dirname(os.path.abspath(__file__)), "space2pro_widget.json")
 
-MODES = [(0, "ANC"), (1, "Transparenz"), (2, "Normal")]
-HEIGHT = 36   # px, passt in die 48-px-Taskleiste von Windows 11
-SNAP = 24     # px Abstand, ab dem das Widget in die Taskleiste einrastet
+HEIGHT = 36   # px, fits into the 48 px Windows 11 taskbar
+SNAP = 24     # px distance at which the widget snaps into the taskbar
 
-BG = "#202020"   # ähnlich der dunklen Windows-11-Taskleiste
+BG = "#202020"   # close to the dark Windows 11 taskbar
 FG = "#e8e8ea"
 MUTED = "#8a8d96"
 ACCENT = "#4c8dff"
@@ -52,9 +51,38 @@ BTN = "#2c2e35"
 OK, WARN, LOW = "#3ecf6a", "#e6b43c", "#e5534b"
 
 
-# ------------------------------------------------------------ Gerät finden
+# ------------------------------------------------------------- UI language
+TEXTS = {
+    "en": {"modes": ["ANC", "Transparency", "Normal"], "no_answer": "No response",
+           "topmost": "Always on top on/off", "quit": "Quit"},
+    "de": {"modes": ["ANC", "Transparenz", "Normal"], "no_answer": "Keine Antwort",
+           "topmost": "Immer im Vordergrund an/aus", "quit": "Beenden"},
+}
+
+
+def ui_language():
+    """"language" from the config file, else German if Windows is set to German, else English."""
+    try:
+        with open(CONFIG, encoding="utf-8") as f:
+            lang = json.load(f).get("language")
+        if lang in TEXTS:
+            return lang
+    except (OSError, ValueError, AttributeError):
+        pass
+    try:
+        lang = ctypes.windll.kernel32.GetUserDefaultUILanguage() & 0x3FF  # primary language id
+    except (OSError, AttributeError):
+        return "en"
+    return "de" if lang == 0x07 else "en"
+
+
+T = TEXTS[ui_language()]
+MODES = list(enumerate(T["modes"]))   # 0 = ANC, 1 = transparency, 2 = normal
+
+
+# ------------------------------------------------------------- find device
 def find_address():
-    """Sucht die BT-Adresse der gekoppelten Kopfhörer in der Windows-Registry."""
+    """Look up the Bluetooth address of the paired headphones in the Windows registry."""
     path = r"SYSTEM\CurrentControlSet\Services\BTHPORT\Parameters\Devices"
     try:
         root = winreg.OpenKey(winreg.HKEY_LOCAL_MACHINE, path)
@@ -78,7 +106,7 @@ def find_address():
             return ":".join(mac[j:j + 2] for j in range(0, 12, 2)).upper()
 
 
-# ---------------------------------------------------------------- Protokoll
+# ---------------------------------------------------------------- protocol
 def frame(cmd, body=b""):
     b = bytes.fromhex("08ee000000") + bytes(cmd)
     b += (len(b) + 2 + len(body) + 1).to_bytes(2, "little") + bytes(body)
@@ -95,7 +123,7 @@ def tlv(body):
 
 
 class Headset(threading.Thread):
-    """Hält die RFCOMM-Verbindung, liefert Events in eine Queue."""
+    """Keeps the RFCOMM connection open and puts events into a queue."""
 
     def __init__(self, events, address=None):
         super().__init__(daemon=True)
@@ -118,7 +146,7 @@ class Headset(threading.Thread):
         if not self.address:
             self.address = find_address()
             if not self.address:
-                raise OSError("Kopfhörer nicht gekoppelt")
+                raise OSError("headphones not paired")
             self.events.put(("address", self.address))
         s = socket.socket(socket.AF_BLUETOOTH, socket.SOCK_STREAM, socket.BTPROTO_RFCOMM)
         s.settimeout(8)
@@ -129,8 +157,8 @@ class Headset(threading.Thread):
         buf = b""
         next_poll = 0.0
         self._last_rx = 0.0
-        answering = None   # None = unbekannt, True/False = letzter gemeldeter Zustand
-        asked_at = None    # Zeitpunkt der noch unbeantworteten Statusanfrage
+        answering = None   # None = unknown, True/False = last reported state
+        asked_at = None    # time of the status request that is still unanswered
         try:
             while True:
                 now = time.time()
@@ -140,8 +168,8 @@ class Headset(threading.Thread):
                         answering = True
                         self.events.put(("answering", True))
                 elif asked_at is not None and now - asked_at > ANSWER_TIMEOUT:
-                    # Verbunden, aber keine Antwort: anderes Gerät hat die Steuerung
-                    # (z. B. Handy per Multipoint) oder Kopfhörer hängen.
+                    # Connected but no reply: another device holds the control channel
+                    # (e.g. a phone via multipoint) or the headphones are stuck.
                     asked_at = None
                     if answering is not False:
                         answering = False
@@ -202,7 +230,7 @@ class Headset(threading.Thread):
             elif cmd == b"\x06\x01" and body:
                 self.events.put(("mode", body[0]))
             elif cmd in (b"\x01\x03", b"\x01\x04"):
-                self._wants_refresh = True  # Akku-Änderung -> Status neu holen
+                self._wants_refresh = True  # battery changed -> fetch status again
 
     def set_mode(self, mode):
         self.cmds.put(mode)
@@ -220,7 +248,7 @@ class _MONITORINFO(ctypes.Structure):
 
 
 def monitor_rects(x, y):
-    """(Monitor, Arbeitsbereich) des Bildschirms an Punkt x/y; Differenz = Taskleiste."""
+    """(monitor, work area) of the screen at point x/y; the difference is the taskbar."""
     user32 = ctypes.windll.user32
     user32.MonitorFromPoint.restype = ctypes.c_void_p
     hmon = user32.MonitorFromPoint(ctypes.wintypes.POINT(x, y), 2)  # 2 = NEAREST
@@ -230,7 +258,7 @@ def monitor_rects(x, y):
     return mi.rcMonitor, mi.rcWork
 
 
-# Handles sind 64 Bit: Typen angeben, sonst kommt HWND_TOPMOST (-1) falsch an.
+# Handles are 64 bit: declare the types, otherwise HWND_TOPMOST (-1) arrives garbled.
 _user32 = ctypes.windll.user32
 _user32.GetParent.argtypes = [ctypes.wintypes.HWND]
 _user32.GetParent.restype = ctypes.wintypes.HWND
@@ -253,7 +281,7 @@ class Widget:
         self.root.geometry("+%d+%d" % (self.cfg.get("x", 60), self.cfg.get("y", 60)))
 
         pad = dict(bg=BG)
-        # feste Höhe: äußerer Rahmen mit HEIGHT, Inhalt senkrecht mittig darin
+        # fixed height: outer frame of HEIGHT, content vertically centred inside
         self.outer = tk.Frame(self.root, height=HEIGHT, width=200, **pad)
         self.outer.pack()
         row = self.row = tk.Frame(self.outer, **pad)
@@ -275,9 +303,9 @@ class Widget:
             self.buttons[mode] = b
 
         self.menu = tk.Menu(self.root, tearoff=0)
-        self.menu.add_command(label="Immer im Vordergrund an/aus", command=self.toggle_topmost)
+        self.menu.add_command(label=T["topmost"], command=self.toggle_topmost)
         self.menu.add_separator()
-        self.menu.add_command(label="Beenden", command=self.quit)
+        self.menu.add_command(label=T["quit"], command=self.quit)
 
         for w in (self.root, self.outer, row, self.bar, self.pct, self.status):
             w.bind("<ButtonPress-1>", self._drag_start)
@@ -295,13 +323,13 @@ class Widget:
         self.root.after(200, self.pump)
         self.root.after(500, self._keep_on_top)
 
-    # --- Events vom Headset
+    # --- events from the headset
     def pump(self):
         try:
             while True:
                 kind, val = self.events.get_nowait()
                 if kind == "connected":
-                    # verbunden = gelb, bis die erste Antwort kommt
+                    # connected = yellow until the first reply arrives
                     self.status.config(fg=WARN if val else LOW)
                     if not val:
                         self.draw_battery(None, False)
@@ -309,7 +337,7 @@ class Widget:
                 elif kind == "answering":
                     self.status.config(fg=OK if val else WARN)
                     if not val:
-                        self.draw_battery(None, False, "Keine Antwort")
+                        self.draw_battery(None, False, T["no_answer"])
                         self.show_mode(None)
                 elif kind == "address":
                     self.cfg["address"] = val
@@ -331,14 +359,14 @@ class Widget:
             self.pct.config(text=text, fg=WARN if text != "–" else FG, width=0 if text != "–" else 6)
             self._fit()
             return
-        pct = max(0, min(100, (level + 1) * 10))  # gleiche Skala wie Windows
+        pct = max(0, min(100, (level + 1) * 10))  # same scale as Windows
         color = OK if pct > 40 else WARN if pct > 20 else LOW
         c.create_rectangle(2, 4, 2 + round(19 * pct / 100), 10, fill=color, outline="")
         self.pct.config(text=("⚡" if charging else "") + f"{pct} %", fg=FG, width=6)
         self._fit()
 
     def _fit(self):
-        """Breite an den Inhalt anpassen (z. B. bei "Keine Antwort")."""
+        """Adjust the width to the content (e.g. for "No response")."""
         self.root.update_idletasks()
         self.outer.config(width=self.row.winfo_reqwidth() + 16)
 
@@ -351,9 +379,9 @@ class Widget:
         if self.dev.sock is None:
             return
         self.dev.set_mode(mode)
-        self.show_mode(mode)  # optimistisch; Bestätigung kommt per 06 01
+        self.show_mode(mode)  # optimistic; confirmation arrives as 06 01
 
-    # --- Fenster
+    # --- window
     def _drag_start(self, e):
         self._dx, self._dy = e.x_root - self.root.winfo_x(), e.y_root - self.root.winfo_y()
 
@@ -366,7 +394,7 @@ class Widget:
         self._save_cfg()
 
     def _snap(self):
-        """Liegt das Widget über der Taskleiste (oben/unten), dort senkrecht mittig einrasten."""
+        """If the widget sits over the taskbar (top/bottom), centre it vertically in it."""
         x, y = self.root.winfo_x(), self.root.winfo_y()
         h = self.root.winfo_height()
         try:
@@ -380,11 +408,11 @@ class Widget:
                 return
 
     def _keep_on_top(self):
-        # Ein Klick auf die Taskleiste schiebt sie über das Widget; alle 0,5 s wieder nach vorn.
+        # Clicking the taskbar raises it above the widget; bring the widget back every 0.5 s.
         if self.topmost:
             try:
                 hwnd = _user32.GetParent(self.root.winfo_id())
-                # HWND_TOPMOST = -1; SWP_NOSIZE | SWP_NOMOVE | SWP_NOACTIVATE
+                # SWP_NOSIZE | SWP_NOMOVE | SWP_NOACTIVATE
                 _user32.SetWindowPos(hwnd, HWND_TOPMOST, 0, 0, 0, 0, 0x0001 | 0x0002 | 0x0010)
             except (OSError, AttributeError):
                 pass
@@ -414,7 +442,7 @@ class Widget:
         sock = self.dev.sock
         if sock is not None:
             try:
-                sock.close()  # Verbindung sauber beenden
+                sock.close()  # close the connection cleanly
             except OSError:
                 pass
         self.root.destroy()
@@ -425,7 +453,7 @@ class Widget:
 
 if __name__ == "__main__":
     import sys
-    if sys.stderr is None:  # pythonw: Fehler in Logdatei schreiben
+    if sys.stderr is None:  # pythonw: write errors to a log file
         sys.stderr = open(os.path.join(os.path.dirname(os.path.abspath(__file__)),
                                        "space2pro_widget.log"), "a", encoding="utf-8")
     Widget().run()

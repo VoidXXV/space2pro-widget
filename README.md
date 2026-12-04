@@ -1,56 +1,58 @@
 # Space 2 Pro Widget
 
-Kleines Windows-Desktop-Widget für die **Anker Soundcore Space 2 Pro** (Modell D1406):
-zeigt den Akkustand und schaltet den Geräuschmodus (ANC / Transparenz / Normal) per Klick um.
-Dafür ist keine soundcore-App nötig.
+**English** · [Deutsch](README.de.md)
 
-![Widget in der Windows-11-Taskleiste](docs/screenshot.png)
+Small Windows desktop widget for the **Anker Soundcore Space 2 Pro** (model D1406):
+shows the battery level and switches the noise mode (ANC / transparency / normal) with one click.
+No soundcore app needed.
 
-## Voraussetzungen
-- Windows 10/11 mit Bluetooth
-- Python 3.10 oder neuer (`winget install Python.Python.3.13`)
-- Kopfhörer in Windows gekoppelt
+![Widget in the Windows 11 taskbar](docs/screenshot.png)
+
+## Requirements
+- Windows 10/11 with Bluetooth
+- Python 3.10 or newer (`winget install Python.Python.3.13`)
+- Headphones paired with Windows
 
 ## Installation
-`installieren.cmd` doppelklicken. Das Skript startet das Widget und legt eine Verknüpfung im Autostart an.
+Double-click `install.cmd`. The script starts the widget and adds a shortcut to the autostart folder.
 
-Die Bluetooth-Adresse wird automatisch aus den gekoppelten Geräten gelesen. Falls das nicht klappt,
-in `space2pro_widget.json` eintragen:
+The Bluetooth address is read automatically from the paired devices. If that does not work,
+put it into `space2pro_widget.json`:
 
 ```json
 {"address": "XX:XX:XX:XX:XX:XX"}
 ```
 
-## Bedienung
-- Ziehen mit der linken Maustaste verschiebt das Widget. Lässt man es über der Taskleiste los,
-  rastet es dort senkrecht mittig ein. Mit 36 px Höhe passt es in die 48 px hohe Taskleiste von Windows 11.
-- Rechtsklick öffnet das Menü (Vordergrund an/aus, Beenden).
-- Solange das Widget läuft, belegt es die Steuerverbindung. Die soundcore-App am PC kann dann nicht verbinden.
+## Usage
+- Drag with the left mouse button to move the widget. Drop it over the taskbar and it snaps
+  into place, vertically centred. At 36 px it fits into the 48 px Windows 11 taskbar.
+- Right-click opens the menu (always on top on/off, quit).
+- While the widget is running, it holds the control connection. The soundcore app on the PC cannot connect then.
+- The texts follow the Windows display language (German or English).
 
-## Statuspunkt
-| Farbe | Bedeutung |
+## Status dot
+| Colour | Meaning |
 |---|---|
-| grün | verbunden, Kopfhörer antworten |
-| gelb, „Keine Antwort“ | Verbindung steht, aber die Kopfhörer antworten nicht |
-| rot | nicht verbunden (aus, außer Reichweite oder beim Laden) |
+| green | connected, headphones respond |
+| yellow, "No response" | connection is up, but the headphones do not respond |
+| red | not connected (off, out of range or charging) |
 
-**Gelb heißt meistens:** Ein anderes Gerät hat die Steuerung, typischerweise das Handy per Multipoint.
-Die Kopfhörer bedienen die Steuerung nur für ein Gerät gleichzeitig. Andere Verbindungen werden zwar
-angenommen, aber ignoriert. Abhilfe:
-1. Handy vom Kopfhörer trennen.
-2. Bleibt es gelb: Kopfhörer aus- und wieder einschalten. Nach dem Trennen hängt die Steuerung manchmal,
-   bis die Kopfhörer neu gestartet werden.
+**Yellow usually means:** another device holds the control channel, typically a phone via multipoint.
+The headphones serve the control channel to one device at a time. Other connections are accepted
+but ignored. To fix it:
+1. Disconnect the phone from the headphones.
+2. If it stays yellow: turn the headphones off and on again. After disconnecting, the control channel
+   sometimes stays stuck until the headphones are restarted.
 
-## Protokoll
-Details zum reverse-engineerten Protokoll stehen in [PROTOKOLL.md](PROTOKOLL.md).
-Grundlage war [OpenSCQ30](https://github.com/Oppzippy/OpenSCQ30).
+## Protocol
+Details of the reverse-engineered protocol are in [PROTOCOL.md](PROTOCOL.md).
+It builds on [OpenSCQ30](https://github.com/Oppzippy/OpenSCQ30).
 
-## Entstehung
-Dieses Projekt ist „vibecoded“: Code, Protokollanalyse und Doku sind im Dialog mit einer KI
-(Claude) entstanden und wurden am eigenen Gerät getestet. Es gibt keine Garantie, dass alles
-fehlerfrei ist.
+## How it was made
+This project is "vibe-coded": code, protocol analysis and docs were created in a dialogue with an AI
+(Claude) and tested on a real device. There is no guarantee that everything is correct.
 
-## Lizenz
-Copyright © 2026 VoidXXV. Lizenziert unter der [GNU GPL v3.0](LICENSE) oder einer späteren Version.
+## License
+Copyright © 2026 VoidXXV. Licensed under the [GNU GPL v3.0](LICENSE) or any later version.
 
-Inoffizielles Projekt, keine Verbindung zu Anker/soundcore.
+Unofficial project, not affiliated with Anker/soundcore.
