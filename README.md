@@ -4,6 +4,8 @@ Kleines Windows-Desktop-Widget für die **Anker Soundcore Space 2 Pro** (Modell 
 zeigt den Akkustand und schaltet den Geräuschmodus (ANC / Transparenz / Normal) per Klick um.
 Dafür ist keine soundcore-App nötig.
 
+![Widget in der Windows-11-Taskleiste](docs/screenshot.png)
+
 ## Voraussetzungen
 - Windows 10/11 mit Bluetooth
 - Python 3.10 oder neuer (`winget install Python.Python.3.13`)
