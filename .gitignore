@@ -1,0 +1,4 @@
+# Lokale Einstellungen (Fensterposition, BT-Adresse) und Logs
+space2pro_widget.json
+*.log
+__pycache__/
