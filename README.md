@@ -42,4 +42,12 @@ angenommen, aber ignoriert. Abhilfe:
 Details zum reverse-engineerten Protokoll stehen in [PROTOKOLL.md](PROTOKOLL.md).
 Grundlage war [OpenSCQ30](https://github.com/Oppzippy/OpenSCQ30).
 
+## Entstehung
+Dieses Projekt ist „vibecoded“: Code, Protokollanalyse und Doku sind im Dialog mit einer KI
+(Claude) entstanden und wurden am eigenen Gerät getestet. Es gibt keine Garantie, dass alles
+fehlerfrei ist.
+
+## Lizenz
+Copyright © 2026 VoidXXV. Lizenziert unter der [GNU GPL v3.0](LICENSE) oder einer späteren Version.
+
 Inoffizielles Projekt, keine Verbindung zu Anker/soundcore.

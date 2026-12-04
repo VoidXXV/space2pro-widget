@@ -15,6 +15,12 @@ gesucht (Name enthält "Space 2 Pro"). Alternativ in space2pro_widget.json
 eintragen: {"address": "XX:XX:XX:XX:XX:XX"}
 
 Start: pythonw space2pro_widget.pyw   (Rechtsklick auf Widget = Menü)
+
+Copyright (C) 2026 VoidXXV
+This program is free software: you can redistribute it and/or modify it under the terms
+of the GNU General Public License as published by the Free Software Foundation, either
+version 3 of the License, or (at your option) any later version. It is distributed WITHOUT
+ANY WARRANTY. See the LICENSE file or <https://www.gnu.org/licenses/>.
 """
 import json
 import os
