@@ -20,7 +20,8 @@ in `space2pro_widget.json` eintragen:
 ```
 
 ## Bedienung
-- Ziehen mit der linken Maustaste verschiebt das Widget.
+- Ziehen mit der linken Maustaste verschiebt das Widget. Lässt man es über der Taskleiste los,
+  rastet es dort senkrecht mittig ein. Mit 36 px Höhe passt es in die 48 px hohe Taskleiste von Windows 11.
 - Rechtsklick öffnet das Menü (Vordergrund an/aus, Beenden).
 - Solange das Widget läuft, belegt es die Steuerverbindung. Die soundcore-App am PC kann dann nicht verbinden.
 

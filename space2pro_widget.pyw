@@ -28,6 +28,8 @@ import queue
 import socket
 import threading
 import time
+import ctypes
+import ctypes.wintypes
 import tkinter as tk
 import winreg
 
@@ -39,8 +41,10 @@ RETRY_SECONDS = 10    # solange keine Antwort kommt, so oft erneut fragen
 CONFIG = os.path.join(os.path.dirname(os.path.abspath(__file__)), "space2pro_widget.json")
 
 MODES = [(0, "ANC"), (1, "Transparenz"), (2, "Normal")]
+HEIGHT = 36   # px, passt in die 48-px-Taskleiste von Windows 11
+SNAP = 24     # px Abstand, ab dem das Widget in die Taskleiste einrastet
 
-BG = "#1e1f24"
+BG = "#202020"   # ähnlich der dunklen Windows-11-Taskleiste
 FG = "#e8e8ea"
 MUTED = "#8a8d96"
 ACCENT = "#4c8dff"
@@ -205,39 +209,68 @@ class Headset(threading.Thread):
 
 
 # ---------------------------------------------------------------------- GUI
+class _RECT(ctypes.Structure):
+    _fields_ = [("left", ctypes.c_long), ("top", ctypes.c_long),
+                ("right", ctypes.c_long), ("bottom", ctypes.c_long)]
+
+
+class _MONITORINFO(ctypes.Structure):
+    _fields_ = [("cbSize", ctypes.c_ulong), ("rcMonitor", _RECT),
+                ("rcWork", _RECT), ("dwFlags", ctypes.c_ulong)]
+
+
+def monitor_rects(x, y):
+    """(Monitor, Arbeitsbereich) des Bildschirms an Punkt x/y; Differenz = Taskleiste."""
+    user32 = ctypes.windll.user32
+    user32.MonitorFromPoint.restype = ctypes.c_void_p
+    hmon = user32.MonitorFromPoint(ctypes.wintypes.POINT(x, y), 2)  # 2 = NEAREST
+    mi = _MONITORINFO(cbSize=ctypes.sizeof(_MONITORINFO))
+    if not user32.GetMonitorInfoW(ctypes.c_void_p(hmon), ctypes.byref(mi)):
+        return None
+    return mi.rcMonitor, mi.rcWork
+
+
+# Handles sind 64 Bit: Typen angeben, sonst kommt HWND_TOPMOST (-1) falsch an.
+_user32 = ctypes.windll.user32
+_user32.GetParent.argtypes = [ctypes.wintypes.HWND]
+_user32.GetParent.restype = ctypes.wintypes.HWND
+_user32.SetWindowPos.argtypes = [ctypes.wintypes.HWND, ctypes.wintypes.HWND, ctypes.c_int,
+                                 ctypes.c_int, ctypes.c_int, ctypes.c_int, ctypes.c_uint]
+_user32.SetWindowPos.restype = ctypes.wintypes.BOOL
+HWND_TOPMOST = ctypes.wintypes.HWND(-1)
+
+
 class Widget:
     def __init__(self):
         self.root = tk.Tk()
         self.root.title("Space 2 Pro")
         self.root.overrideredirect(True)
-        self.root.attributes("-topmost", True)
         self.root.attributes("-alpha", 0.94)
         self.root.configure(bg=BG)
         self.cfg = self._load_cfg()
+        self.topmost = self.cfg.get("topmost", True)
+        self.root.attributes("-topmost", self.topmost)
         self.root.geometry("+%d+%d" % (self.cfg.get("x", 60), self.cfg.get("y", 60)))
 
         pad = dict(bg=BG)
-        top = tk.Frame(self.root, **pad)
-        top.pack(fill="x", padx=12, pady=(10, 4))
-        self.title = tk.Label(top, text="Space 2 Pro", fg=FG, font=("Segoe UI Semibold", 10), **pad)
-        self.title.pack(side="left")
-        self.status = tk.Label(top, text="●", fg=MUTED, font=("Segoe UI", 9), **pad)
-        self.status.pack(side="right")
+        # feste Höhe: äußerer Rahmen mit HEIGHT, Inhalt senkrecht mittig darin
+        self.outer = tk.Frame(self.root, height=HEIGHT, width=200, **pad)
+        self.outer.pack()
+        row = self.row = tk.Frame(self.outer, **pad)
+        row.place(x=8, rely=0.5, anchor="w")
 
-        bat = tk.Frame(self.root, **pad)
-        bat.pack(fill="x", padx=12)
-        self.bar = tk.Canvas(bat, width=120, height=14, bg=BG, highlightthickness=0)
-        self.bar.pack(side="left", pady=2)
-        self.pct = tk.Label(bat, text="–", fg=FG, font=("Segoe UI", 10), width=7, anchor="e", **pad)
-        self.pct.pack(side="right")
+        self.status = tk.Label(row, text="●", fg=MUTED, font=("Segoe UI", 8), **pad)
+        self.status.pack(side="left", padx=(0, 4))
+        self.bar = tk.Canvas(row, width=26, height=14, bg=BG, highlightthickness=0)
+        self.bar.pack(side="left")
+        self.pct = tk.Label(row, text="–", fg=FG, font=("Segoe UI", 9), width=6, anchor="w", **pad)
+        self.pct.pack(side="left", padx=(4, 6))
 
-        btns = tk.Frame(self.root, **pad)
-        btns.pack(fill="x", padx=10, pady=(6, 10))
         self.buttons = {}
         for mode, label in MODES:
-            b = tk.Label(btns, text=label, fg=FG, bg=BTN, font=("Segoe UI", 9),
-                         padx=8, pady=4, cursor="hand2")
-            b.pack(side="left", padx=2, expand=True, fill="x")
+            b = tk.Label(row, text=label, fg=FG, bg=BTN, font=("Segoe UI", 9),
+                         padx=7, pady=1, cursor="hand2")
+            b.pack(side="left", padx=1)
             b.bind("<Button-1>", lambda e, m=mode: self.click_mode(m))
             self.buttons[mode] = b
 
@@ -246,7 +279,7 @@ class Widget:
         self.menu.add_separator()
         self.menu.add_command(label="Beenden", command=self.quit)
 
-        for w in (self.root, top, self.title, bat, self.bar, self.pct, self.status):
+        for w in (self.root, self.outer, row, self.bar, self.pct, self.status):
             w.bind("<ButtonPress-1>", self._drag_start)
             w.bind("<B1-Motion>", self._drag)
             w.bind("<ButtonRelease-1>", self._drag_end)
@@ -254,10 +287,13 @@ class Widget:
 
         self.mode = None
         self.draw_battery(None, False)
+        self.root.update_idletasks()
+        self._snap()
         self.events = queue.Queue()
         self.dev = Headset(self.events, self.cfg.get("address"))
         self.dev.start()
         self.root.after(200, self.pump)
+        self.root.after(500, self._keep_on_top)
 
     # --- Events vom Headset
     def pump(self):
@@ -267,17 +303,13 @@ class Widget:
                 if kind == "connected":
                     # verbunden = gelb, bis die erste Antwort kommt
                     self.status.config(fg=WARN if val else LOW)
-                    self.title.config(text="Space 2 Pro", fg=FG)
                     if not val:
                         self.draw_battery(None, False)
                         self.show_mode(None)
                 elif kind == "answering":
                     self.status.config(fg=OK if val else WARN)
-                    if val:
-                        self.title.config(text="Space 2 Pro", fg=FG)
-                    else:
-                        self.title.config(text="Keine Antwort", fg=WARN)
-                        self.draw_battery(None, False)
+                    if not val:
+                        self.draw_battery(None, False, "Keine Antwort")
                         self.show_mode(None)
                 elif kind == "address":
                     self.cfg["address"] = val
@@ -290,18 +322,25 @@ class Widget:
             pass
         self.root.after(200, self.pump)
 
-    def draw_battery(self, level, charging):
+    def draw_battery(self, level, charging, text="–"):
         c = self.bar
         c.delete("all")
-        c.create_rectangle(0, 1, 114, 13, outline=MUTED)
-        c.create_rectangle(115, 4, 118, 10, fill=MUTED, outline=MUTED)
+        c.create_rectangle(0, 2, 22, 12, outline=MUTED)
+        c.create_rectangle(23, 5, 25, 9, fill=MUTED, outline=MUTED)
         if level is None:
-            self.pct.config(text="–")
+            self.pct.config(text=text, fg=WARN if text != "–" else FG, width=0 if text != "–" else 6)
+            self._fit()
             return
         pct = max(0, min(100, (level + 1) * 10))  # gleiche Skala wie Windows
         color = OK if pct > 40 else WARN if pct > 20 else LOW
-        c.create_rectangle(2, 3, 2 + int(110 * pct / 100), 11, fill=color, outline="")
-        self.pct.config(text=("⚡ " if charging else "") + f"{pct} %")
+        c.create_rectangle(2, 4, 2 + round(19 * pct / 100), 10, fill=color, outline="")
+        self.pct.config(text=("⚡" if charging else "") + f"{pct} %", fg=FG, width=6)
+        self._fit()
+
+    def _fit(self):
+        """Breite an den Inhalt anpassen (z. B. bei "Keine Antwort")."""
+        self.root.update_idletasks()
+        self.outer.config(width=self.row.winfo_reqwidth() + 16)
 
     def show_mode(self, mode):
         self.mode = mode
@@ -322,11 +361,40 @@ class Widget:
         self.root.geometry(f"+{e.x_root - self._dx}+{e.y_root - self._dy}")
 
     def _drag_end(self, e):
+        self._snap()
         self.cfg.update(x=self.root.winfo_x(), y=self.root.winfo_y())
         self._save_cfg()
 
+    def _snap(self):
+        """Liegt das Widget über der Taskleiste (oben/unten), dort senkrecht mittig einrasten."""
+        x, y = self.root.winfo_x(), self.root.winfo_y()
+        h = self.root.winfo_height()
+        try:
+            mon, work = monitor_rects(x, y + h // 2)
+        except (TypeError, OSError, AttributeError):
+            return
+        cy = y + h // 2
+        for top, bottom in ((work.bottom, mon.bottom), (mon.top, work.top)):
+            if bottom - top >= h and top - SNAP <= cy <= bottom + SNAP:
+                self.root.geometry(f"+{x}+{top + (bottom - top - h) // 2}")
+                return
+
+    def _keep_on_top(self):
+        # Ein Klick auf die Taskleiste schiebt sie über das Widget; alle 0,5 s wieder nach vorn.
+        if self.topmost:
+            try:
+                hwnd = _user32.GetParent(self.root.winfo_id())
+                # HWND_TOPMOST = -1; SWP_NOSIZE | SWP_NOMOVE | SWP_NOACTIVATE
+                _user32.SetWindowPos(hwnd, HWND_TOPMOST, 0, 0, 0, 0, 0x0001 | 0x0002 | 0x0010)
+            except (OSError, AttributeError):
+                pass
+        self.root.after(500, self._keep_on_top)
+
     def toggle_topmost(self):
-        self.root.attributes("-topmost", not self.root.attributes("-topmost"))
+        self.topmost = not self.topmost
+        self.root.attributes("-topmost", self.topmost)
+        self.cfg["topmost"] = self.topmost
+        self._save_cfg()
 
     def _load_cfg(self):
         try:
